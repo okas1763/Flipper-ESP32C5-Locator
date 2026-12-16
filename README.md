@@ -122,4 +122,4 @@ cp flipper/signal_locator.fap "/Volumes/ИМЯ_КАРТЫ/apps/GPIO/"
 ### Запуск на Flipper Zero
 1. Снимите USB-C с ESP32-C5 и подключите плату к пинам **1–8** Flipper.
 2. Откройте приложение **GPIO** и включите **`5V on GPIO → ON`**. Это обязательно: без 5 В на пине 1 устройство не заработает.
-3. Откройте: **`Приложения → GPIO → Wi-Fi Locator`**.
+3. Откройте: **`Приложения → GPIO → signal_locator`**.
