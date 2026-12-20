@@ -1,0 +1,182 @@
+name: Build Firmware & Flipper Apps
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+      - 'V*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      custom_ufbt_index_url:
+        description: 'Optional custom Flipper SDK directory.json URL'
+        required: false
+        default: ''
+      custom_ufbt_channel:
+        description: 'Optional custom Flipper SDK channel (e.g. release, development)'
+        required: false
+        default: 'release'
+
+permissions:
+  contents: write
+
+jobs:
+  host-tests:
+    name: Protocol Unit Tests (Host)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile and run ESP Link v3 host tests
+        run: |
+          gcc -Wall -Wextra -Werror \
+            -I firmware/main \
+            -I apps/signal_locator \
+            -o /tmp/test_link \
+            firmware/host_test/test_link.c \
+            firmware/main/link_cmd.c \
+            apps/signal_locator/wire_client.c
+          /tmp/test_link
+
+  flipper-apps:
+    name: Flipper Apps (.fap - ${{ matrix.sdk.label }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk:
+          - name: official
+            label: Official FW
+            update_args: '--channel release'
+          - name: momentum
+            label: Momentum FW
+            update_args: '--index-url https://up.momentum-fw.dev/firmware/directory.json --channel release'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install ufbt and fetch Flipper SDK
+        run: |
+          python3 -m pip install --upgrade pip ufbt
+          ufbt update ${{ matrix.sdk.update_args }}
+
+      - name: Build signal_locator and wifi_files (.fap)
+        run: |
+          (cd apps/signal_locator && ufbt COMPACT=1 DEBUG=0)
+          (cd apps/wifi_files && ufbt COMPACT=1 DEBUG=0)
+
+      - name: Package .fap artifacts
+        run: |
+          mkdir -p out pkg
+          cp apps/signal_locator/dist/signal_locator.fap "out/signal_locator_${{ matrix.sdk.name }}.fap"
+          cp apps/wifi_files/dist/wifi_files.fap "out/wifi_files_${{ matrix.sdk.name }}.fap"
+          cp apps/signal_locator/dist/signal_locator.fap pkg/signal_locator.fap
+          cp apps/wifi_files/dist/wifi_files.fap pkg/wifi_files.fap
+          (cd pkg && zip -9 "../out/flipper_apps_${{ matrix.sdk.name }}.zip" signal_locator.fap wifi_files.fap)
+          ls -lh out/
+
+      - name: Upload Flipper app artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: flipper-apps-${{ matrix.sdk.name }}
+          path: out/*
+          if-no-files-found: error
+
+  custom-flipper-apps:
+    name: Custom SDK Flipper Apps (.fap)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.custom_ufbt_index_url != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build against custom Flipper SDK
+        env:
+          INDEX_URL: ${{ inputs.custom_ufbt_index_url }}
+          CHANNEL: ${{ inputs.custom_ufbt_channel }}
+        run: |
+          python3 -m pip install --upgrade pip ufbt
+          ufbt update --index-url "$INDEX_URL" --channel "$CHANNEL"
+          (cd apps/signal_locator && ufbt COMPACT=1 DEBUG=0)
+          (cd apps/wifi_files && ufbt COMPACT=1 DEBUG=0)
+          mkdir -p out
+          cp apps/signal_locator/dist/signal_locator.fap out/signal_locator.fap
+          cp apps/wifi_files/dist/wifi_files.fap out/wifi_files.fap
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flipper-apps-custom
+          path: out/*
+
+  esp32c5-firmware:
+    name: ESP32-C5 Firmware (ESP-IDF v6.0.1)
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v6.0.1
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build ESP32-C5 firmware and merge flash image (0x0)
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "${IDF_PATH:-/opt/esp/idf}/export.sh"
+          cd firmware
+          idf.py set-target esp32c5
+          idf.py build
+          mkdir -p ../out
+          cd build
+          python3 -m esptool --chip esp32c5 merge-bin -o ../../out/esp32c5_suite.bin @flash_args
+          ls -lh ../../out/esp32c5_suite.bin
+
+      - name: Upload ESP32-C5 firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32c5-firmware
+          path: out/esp32c5_suite.bin
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
+    needs:
+      - host-tests
+      - flipper-apps
+      - esp32c5-firmware
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd release_assets
+          sha256sum * | tee SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release_assets/*
+          generate_release_notes: true
+          body: |
+            ### Готовые файлы сборки (автоматически собраны из исходного кода в GitHub Actions)
+
+            - **`esp32c5_suite.bin`** — единый образ прошивки **ESP32-C5 SuperMini** (запись с адреса `0x0` через `esptool`).
+            - **`flipper_apps_official.zip`** (`signal_locator_official.fap`, `wifi_files_official.fap`) — приложения для **официальной прошивки Flipper Zero** (`release`).
+            - **`flipper_apps_momentum.zip`** (`signal_locator_momentum.fap`, `wifi_files_momentum.fap`) — приложения для прошивки **Momentum** (`release`).
+            - **`SHA256SUMS.txt`** — контрольные суммы SHA-256 всех файлов релиза.
+
+            > Распакуйте нужный `.zip` (или переименуйте выбранные `.fap` в `signal_locator.fap` и `wifi_files.fap`) и скопируйте на SD-карту Flipper Zero в папку `apps/GPIO/`. Если у вас другая версия API прошивки, пересоберите `.fap` командой `ufbt` по инструкции в README.
