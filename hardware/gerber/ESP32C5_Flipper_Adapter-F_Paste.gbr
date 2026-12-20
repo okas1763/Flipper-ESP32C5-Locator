@@ -1,0 +1,13 @@
+%TF.FileFunction,Paste,Top*%
+%TF.FilePolarity,Positive*%
+%TF.GenerationSoftware,Flipper-ESP32C5-Locator,generate_gerber.py,1.5*%
+%FSLAX46Y46*%
+%MOMM*%
+G75*
+%ADD10R,1.0500X1.3000*%
+%LPD*%
+D10*
+X24260000Y4600000D03*
+D10*
+X26160000Y4600000D03*
+M02*

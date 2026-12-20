@@ -2,6 +2,7 @@
 
 #include <furi.h>
 #include <furi_hal.h>
+#include <furi_hal_random.h>
 #include <furi_hal_spi.h>
 #include <gui/gui.h>
 #include <gui/view_dispatcher.h>
@@ -23,8 +24,8 @@ extern const uint8_t u8g2_font_haxrcorp4089_t_cyrillic[];
 #define WF_WIRE_MAX  520u
 #define WF_READY_MS  400u
 
-#define WF_AP_SSID "Flipper-C5"
-#define WF_AP_PASS "12345678"
+#define WF_AP_SSID     "Flipper-C5"
+#define WF_AP_PASS_LEN 10u
 
 typedef struct {
     bool linked;
@@ -35,6 +36,7 @@ typedef struct {
     uint8_t clients;
     uint32_t rx_kb;
     uint32_t tx_kb;
+    char ap_pass[16];
     char status[44];
 } WfViewModel;
 
@@ -61,6 +63,7 @@ typedef struct {
     uint8_t clients;
     uint32_t rx_kb;
     uint32_t tx_kb;
+    char ap_pass[16];
     char status[44];
 
     uint8_t spi_tx[WF_WIRE_MAX];
@@ -203,6 +206,23 @@ static bool wf_ping(WfApp* app) {
 
 /* --- Публикация состояния на экран --- */
 
+static void wf_gen_pass(char* out, size_t len) {
+    /* 32 однозначных символа (без 0/o/1/l): ровно 5 бит энтропии TRNG на символ без modulo bias */
+    static const char k_alphabet[32] = {
+        '2', '3', '4', '5', '6', '7', '8', '9',
+        'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h',
+        'i', 'j', 'k', 'm', 'n', 'p', 'q', 'r',
+        's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+    };
+    uint8_t rnd[16];
+    if(len > sizeof(rnd)) len = sizeof(rnd);
+    furi_hal_random_fill_buf(rnd, (uint32_t)len);
+    for(size_t i = 0; i < len; i++) {
+        out[i] = k_alphabet[rnd[i] & 0x1Fu];
+    }
+    out[len] = '\0';
+}
+
 static void wf_publish(WfApp* app) {
     WfViewModel* m = view_get_model(app->main_view);
     m->linked = app->linked;
@@ -213,6 +233,7 @@ static void wf_publish(WfApp* app) {
     m->clients = app->clients;
     m->rx_kb = app->rx_kb;
     m->tx_kb = app->tx_kb;
+    snprintf(m->ap_pass, sizeof(m->ap_pass), "%s", app->ap_pass);
     snprintf(m->status, sizeof(m->status), "%s", app->status);
     view_commit_model(app->main_view, true);
 }
@@ -497,7 +518,7 @@ static int32_t wf_worker_fn(void* ctx) {
                 app->band = app->want_band;
                 snprintf(app->status, sizeof(app->status), "Запуск Wi-Fi...");
                 wf_publish(app);
-                uint16_t n = wire_cmd_fsap(cmd, app->band, WF_AP_SSID, WF_AP_PASS);
+                uint16_t n = wire_cmd_fsap(cmd, app->band, WF_AP_SSID, app->ap_pass);
                 WfXfer r = wf_req(app, cmd, n);
                 if(!r.clocked) {
                     app->linked = false;
@@ -605,7 +626,7 @@ static void wf_draw(Canvas* canvas, void* model_ptr) {
         canvas_draw_str_aligned(canvas, 126, 22, AlignRight, AlignBottom, line);
     }
 
-    snprintf(line, sizeof(line), "Пароль: %s", WF_AP_PASS);
+    snprintf(line, sizeof(line), "Пароль: %s", m->ap_pass);
     canvas_draw_str(canvas, 2, 31, line);
 
     canvas_draw_str(canvas, 2, 40, "http://192.168.4.1");
@@ -671,6 +692,7 @@ int32_t wifi_files_app(void* p) {
     app->want_band = 0; /* 5 ГГц по умолчанию! */
     app->band = 0;
     app->booting = true;
+    wf_gen_pass(app->ap_pass, WF_AP_PASS_LEN);
     snprintf(app->status, sizeof(app->status), "Включение ESP32-C5...");
 
     app->gui = furi_record_open(RECORD_GUI);

@@ -7,5 +7,5 @@ App(
     fap_icon="wifi_files_10px.png",
     fap_category="GPIO",
     fap_description="Wireless SD file manager over 5GHz/2.4GHz Wi-Fi (ESP32-C5)",
-    fap_version="1.0",
+    fap_version="1.1",
 )
