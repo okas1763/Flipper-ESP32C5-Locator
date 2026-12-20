@@ -1,0 +1,26 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "link_cmd.c"
+        "spi_slave.c"
+        "wifi_scan.c"
+        "wifi_conn.c"
+        "rssi_tracker.c"
+        "ble_scan.c"
+        "zigbee_scan.c"
+        "webfs_server.c"
+        "../../apps/signal_locator/wire_client.c"
+    INCLUDE_DIRS "." "../../apps/signal_locator"
+    PRIV_REQUIRES
+        esp_driver_spi
+        esp_driver_gpio
+        esp_wifi
+        esp_netif
+        esp_event
+        esp_http_server
+        bt
+        ieee802154
+        nvs_flash
+        esp_timer
+        lwip
+)

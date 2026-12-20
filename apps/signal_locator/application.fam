@@ -1,0 +1,11 @@
+App(
+    appid="signal_locator",
+    name="Wi-Fi Locator",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="signal_locator_app",
+    stack_size=6 * 1024,
+    fap_icon="locator_10px.png",
+    fap_category="GPIO",
+    fap_description="Fast dual-band Wi-Fi & device locator for ESP32-C5",
+    fap_version="2.0",
+)

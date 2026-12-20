@@ -1,0 +1,37 @@
+# Compiled binaries (distributed via GitHub Releases only)
+*.bin
+*.fap
+*.elf
+*.map
+*.impsyms
+
+# ESP-IDF build & generated config
+firmware/build/
+firmware/dist/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/sdkconfig.ci*
+firmware/managed_components/
+firmware/dependencies.lock
+
+# Flipper ufbt build & SDK cache
+.ufbt*
+apps/*/build/
+apps/*/dist/
+apps/*/.ufbt*
+apps/*/.sconsign.dblite
+.sconsign.dblite
+
+# Python / venv
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~
